@@ -5,7 +5,7 @@ Bench prototype for a classic 30-pin ESP32-WROOM. The dashboard runs without a c
 ## First run
 
 1. Try **Try demo** on the [dashboard](https://aaron-ragsdale.github.io/PassRing/) or run `python3 -m http.server 8000` from the repository root and open http://localhost:8000 on that computer.
-2. With the ESP32 removed from the carrier, install **esp32 by Espressif Systems 3.3.5** in Arduino IDE. Open [PassRing.ino](PassRing/PassRing.ino) with all four headers in the same directory. Select **ESP32 Dev Module**, 4 MB flash and **Huge APP (3 MB No OTA)** on a 4 MB module. All libraries come with this board package.
+2. With the ESP32 removed from the carrier, install **esp32 by Espressif Systems 3.3.5** in Arduino IDE. Open [PassRing.ino](PassRing/PassRing.ino) with all five headers in the same directory. Select **ESP32 Dev Module**, 4 MB flash and **Huge APP (3 MB No OTA)** on a 4 MB module. All libraries come with this board package.
 3. Upload over USB. Open Serial Monitor at 115200 baud and tap EN to see the network name and generated Wi-Fi password. Save the password. It persists until flash storage is erased. Test both connections with the module on USB alone. Missing sensors should prevent counting.
 4. Disconnect USB before seating the ESP32. Follow [Wiring.pdf](../Wiring.pdf) and [the build notes](../BUILD.md). J17 needs externally fused, regulated 5 V. Remove the module to program it. Confirm the IR parts, emitter drive limits, optical safety and power path before arming. Do not rely on prototype detection for safety.
 
@@ -28,6 +28,21 @@ Use one operator on a supervised bench. Anyone joined to the access point can co
 - Both strips flash briefly at low brightness on a count. Adjust LED_COUNT in the sketch if the two GRB strips are not 50 pixels each. Verify maximum load separately. Keep the IR carrier matched to the actual receiver suffix. Defaults assume 38 kHz TSOP38238.
 - For validation, log manual totals for 20 slow and 20 fast passes, long obstructions and two rapid passes. Check for cross-talk, indoor/outdoor interference and unintended hand triggers. A short interruption can fall between dashboard updates. The last-pass mask and running count come from the device. No physical accuracy or speed claims yet.
 
+## Ball speed
+
+Use three beams in each of two parallel planes. The ring opening and its frame thickness may differ from the actual optical spacing. Measure between beam centers along the axis perpendicular to the planes. The SVG shows both sets looking through the opening.
+
+| Layer | Channels | TX | RX |
+| --- | --- | --- | --- |
+| Front | Top, Mid V, Bottom | J3–J5 | J9–J11 |
+| Rear | Right, Mid H, Left | J6–J8 | J12–J14 |
+
+- Enter the measured gap in **Beam spacing** in mm. A blank or zero gap disables the readout. The dashboard stores the value locally per browser and site when storage is available. Enter it separately for the ESP32 page and the hosted BLE page. Recheck when switching rings. Editing the gap recalculates the last timed pass.
+- For example, 200 mm / 20 ms = 10 m/s = 22.4 mph. Try demo, enter 200, press Start and simulate the first pass to check the arithmetic. Demo timings are synthetic.
+- The ESP32 timestamps each probe with micros(). For each confirmed beam interruption, the entry lies between the previous clear sample and first blocked sample. The exit lies between the final blocked sample and next clear sample. The midpoint of the two edge estimates approximates the center of a round ball moving straight through, even with different chord lengths. The firmware intersects timing intervals within each plane. It uses the absolute difference between plane centers, so both directions work. It never uses browser arrival times.
+- The estimate measures speed perpendicular to the ring. Angled throws, deflections, misalignment, receiver delays and nonuniform motion can bias it. The displayed range describes sampling uncertainty only. An optical pass can still count without a speed. Missing layers, repeated breaks in a beam, conflicting timing or transit no larger than twice the timing uncertainty suppress the reading.
+- Before locking the spacers, check the displayed scan period under load. With one beam per plane and uniform scans, aim for transit longer than two full scans, preferably several. For example, at 10 m/s and 8 ms per scan, 160 mm is only two scans. At 100 mm the same pass takes 10 ms and may have no speed. This is a sizing example, not a measured scan rate. Each beam must also catch two consecutive blocked samples. If the gap is large enough for all beams to clear for 45 ms between planes the existing counter can split a pass. Keep both interruptions within the 450 ms crossing window. Validate slow and fast throws in both directions against independent timing or high-frame-rate video before relying on the results.
+
 ## Rev C wiring
 
 | Beam | TX / GPIO | RX / GPIO |
@@ -43,9 +58,9 @@ J15 and J16 use GPIO13 and GPIO16 through U1. The scanner sends a 16-cycle burst
 
 ## Interface for other websites
 
-Wi-Fi GET /state returns a 40-byte snapshot (20 bytes of score followed by 20 bytes of diagnostics). POST /control with X-PassRing set to 1 and a single ASCII digit as the plain text body. Use 1 for start/resume, 2 for pause, 3 for reset. Confirm changes in subsequent snapshots. Commands received in an invalid state are ignored.
+Wi-Fi GET /state returns a 60-byte snapshot (score, diagnostics and transit, 20 bytes each). POST /control with X-PassRing set to 1 and a single ASCII digit as the plain text body. Use 1 for start/resume, 2 for pause, 3 for reset. Confirm changes in subsequent snapshots. Commands received in an invalid state are ignored.
 
-BLE uses service `bae10001-e682-4fec-87c2-0ae54bcfb102`. Replace the first group with `bae10002` for status (read/notify) and `bae10003` for commands (write with response). Write one binary byte with value 1, 2 or 3. Notifications alternate the two little-endian 20-byte frames at roughly 50 ms intervals. Dispatch by first byte. Use the Rev C dashboard for this firmware.
+BLE uses service `bae10001-e682-4fec-87c2-0ae54bcfb102`. Replace the first group with `bae10002` for status (read/notify) and `bae10003` for commands (write with response). Write one binary byte with value 1, 2 or 3. Notifications cycle through the three little-endian frames from the same snapshot at roughly 34 ms intervals. Dispatch by first byte. Use the Rev C dashboard for this firmware.
 
 | Offset | Value |
 | --- | --- |
@@ -56,6 +71,8 @@ BLE uses service `bae10001-e682-4fec-87c2-0ae54bcfb102`. Replace the first group
 | 16 | Scan interval in 0.1 ms units, capped at 255 |
 | 17 | Session peak dynamic acceleration in 0.1 g units, capped at 255 |
 | 18 | Combined estimated rim misses, uint16, saturating at 65535 |
+
+The transit frame starts with 0xD1. Byte 1 is quality (0 none, 1 usable, 2 missing layer, 3 inconsistent, 4 too close). Bytes 2–3 are reserved. Four little-endian uint32 values at offsets 4, 8, 12 and 16 hold pass count, last pass time in active ms, transit in µs and sampling uncertainty in µs. Match both count and last pass time to the score before display. Only quality 1 permits a speed. Use the updated dashboard with the new firmware. The new dashboard accepts older status packets without speed.
 
 ## Development
 

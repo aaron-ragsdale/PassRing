@@ -1,3 +1,5 @@
+#include "../firmware/PassRing/Transit.h"
+#include <initializer_list>
 #include "../firmware/PassRing/Piezo.h"
 #include <cassert>
 #include "../firmware/PassRing/Counter.h"
@@ -62,4 +64,32 @@ int main(){
   assert(total.hits==2&&b.hits==2);
   p.encode(buf,a,b);assert(buf[0]==195&&buf[1]==7&&buf[2]==3&&buf[6]==2&&buf[9]==1);
   p.reset();assert(!p.last&&!p.peak[0]&&p.valid==7);
+
+  // Sequential scan, differently sized chords and micros() rollover.
+  for(uint32_t base : {0u,0xffff8000u}){
+    Transit t; Counter game;game.phase=Counter::Running;
+    for(uint32_t k=0;k<20;k++){
+      uint8_t raw=0;
+      for(int i=0;i<6;i++){
+        bool dark=(i==1&&k>=2&&k<=5)||(i==4&&k>=5&&k<=6);
+        if(dark)raw|=1<<i;
+        t.beam[i].sample(base+8000*k+i*1000,dark);
+      }
+      game.frame(k*8,raw);
+    }
+    assert(game.count==1&&game.last==18);
+    t.finish(game.last);
+    assert(t.quality==Transit::Valid&&t.duration==19000&&t.uncertainty==8000);
+    t.encode(buf,game.count,game.lastAt);
+    assert(buf[0]==209&&buf[1]==1&&buf[4]==1&&buf[12]==(19000&255));
+    t.finish(2);assert(t.quality==Transit::Missing&&!t.duration);
+    t.beam[4].center=t.beam[1].center+4000;
+    t.finish(18);assert(t.quality==Transit::TooClose);
+    t.beam[4].center=t.beam[1].center-25000;
+    t.finish(18);assert(t.quality==Transit::Valid&&t.duration==25000);
+    t.beam[4].sample(base+170000,true);t.beam[4].sample(base+178000,true);
+    t.beam[4].sample(base+186000,false);
+    t.finish(18);assert(t.quality==Transit::Ambiguous);
+    t.clearEdges();assert(!t.beam[4].seen);
+  }
 }

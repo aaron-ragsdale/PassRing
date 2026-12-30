@@ -10,6 +10,9 @@ static const char DASHBOARD[] PROGMEM = R"PRHTML(<!doctype html>
 .channels div{background:#f0f6f4;border-radius:12px;padding:12px}.channels b{display:block;font-size:22px}
 .channels progress{display:block;width:100%;height:10px;margin:9px 0;accent-color:#00886e}
 #compare p{font-size:14px;margin:7px 0}#compare small{font-size:12px}
+#flight{margin-top:16px}#flight input{font:inherit;width:100px;border-radius:9px;border:1px solid #9cbcba;padding:10px;background:#f5faf8;color:inherit}
+#flight label{font-size:14px}#velocity{font-size:clamp(24px,5vw,36px);display:block;margin:10px 0 3px;color:#006a58;font-variant-numeric:tabular-nums}
+#flight small{display:block;line-height:1.5}#flight p{font-size:14px;margin-bottom:0}
 </style>
 <main>
 <header><strong><i></i>OpenSportSense</strong><span id="badge">Offline</span></header>
@@ -35,6 +38,11 @@ static const char DASHBOARD[] PROGMEM = R"PRHTML(<!doctype html>
 </svg>
 <div id="detail">Waiting for sensor data.</div>
 </section></div>
+<section id="flight">
+<div class="row"><span class="eyebrow">LAST PASS · ESTIMATED SPEED</span><label>Beam spacing <input id="spacing" type="number" inputmode="decimal" step="any" min="0" placeholder="Set gap" aria-describedby="gapHelp"> mm</label></div>
+<b id="velocity">—</b><small id="timing">Enter your beam spacing to enable speed.</small>
+<p id="gapHelp">Measure the perpendicular gap between the front and back IR beams. Leave blank for a single layer. Saved separately for each site in this browser.</p>
+</section>
 <p id="last">No passes recorded.</p>
 <section id="compare" hidden>
 <div class="row"><span class="eyebrow">IMPACT CHECK</span><strong id="split"></strong></div>
@@ -55,10 +63,35 @@ const names=m=>labels.filter((_,i)=>m&(1<<i)).join(', ');
 const time=ms=>[Math.floor(ms/60000),Math.floor(ms/1000)%60].map(x=>String(x).padStart(2,'0')).join(':');
 let epoch=0,mode='',device,ctrl,timer,seen=0,phase=-1,sim,busy=false;
 function hint(s){$('hint').textContent=s}
+let eventCount=0,eventAt=0,flight=null;
+const gapKey='passring.frontBackMM';
+try{$('spacing').value=localStorage.getItem(gapKey)||''}catch{}
+function drawSpeed(){
+ const mm=Number($('spacing').value),note=$('timing');
+ $('velocity').textContent='—';
+ if(!Number.isFinite(mm)||mm<=0){note.textContent='Set a positive beam spacing in millimeters to enable speed.';return}
+ if(!eventCount){note.textContent='Waiting for a pass through both layers.';return}
+ if(!flight || flight.n!==eventCount || flight.at!==eventAt){note.textContent='No timing for this pass yet.';return}
+ const {q,us,err}=flight;
+ if(q!==1||!us||us<=2*err){
+   note.textContent=({2:'Only one beam layer detected.',3:'Inconsistent beam timing.',4:'Transit too short for the current scan rate.'})[q]||'Timing unavailable.';
+   return
+ }
+ const v=mm*1000/us;
+ $('velocity').textContent=(mode==='demo'?'Demo · ':'≈ ')+(v*2.23693629).toFixed(1)+' mph · '+v.toFixed(1)+' m/s';
+ note.textContent='Transit '+(us/1000).toFixed(1)+' ms · Scan timing alone allows '+(mm*1000/(us+err)).toFixed(1)+'–'+(mm*1000/(us-err)).toFixed(1)+' m/s. Assumes a straight pass.';
+}
+$('spacing').oninput=()=>{
+ const x=Number($('spacing').value);
+ try{if(x>0&&Number.isFinite(x))localStorage.setItem(gapKey,String(x));else localStorage.removeItem(gapKey)}catch{}
+ drawSpeed()
+};
+drawSpeed();
 function render(p=-1,mask=0,last=0,count=0,ms=0,at=0,us=0,hits=0,online=false,peak=0){
  $('hits').textContent=hits;
  $('peak').textContent=online?peak.toFixed(1)+' g':'—';
  $('imu').textContent=p<0?'IMU offline':mode==='demo'?'Simulated IMU · Only impacts register as misses.':online?'IMU connected · Only impacts can register as misses.':'IMU offline';
+ eventCount=count;eventAt=at;if(!count)flight=null;drawSpeed();
  phase=p;seen=Date.now();
  $('score').textContent=count;$('clock').textContent=time(ms);$('rate').textContent=ms>=1000?(count*60000/ms).toFixed(1):'0';
  $('phase').textContent=['Disarmed','Aligning','Ready','Counting','Held','Paused','Sensor fault'][p]||'Disconnected';
@@ -82,6 +115,14 @@ function showDiscs(valid,last,imu,discs,peaks,recent,enabled){
  }
 }
 function decode(v){
+ if(v.byteLength===60){
+   decode(new DataView(v.buffer,v.byteOffset,40));
+   return decode(new DataView(v.buffer,v.byteOffset+40,20));
+ }
+ if(v.byteLength===20&&v.getUint8(0)===209){
+   flight={q:v.getUint8(1),n:v.getUint32(4,true),at:v.getUint32(8,true),us:v.getUint32(12,true),err:v.getUint32(16,true)};
+   drawSpeed();return
+ }
  if(v.byteLength===40){
    decode(new DataView(v.buffer,v.byteOffset,20));
    return decode(new DataView(v.buffer,v.byteOffset+20,20));
@@ -137,7 +178,7 @@ function demo(){
  sim={peaks:[0,0,0,0],lastP:0,until:0,hits:0,p:2,n:0,ms:0,at:0,last:0,mask:0,prev:performance.now()};
  function tick(){
   const t=performance.now();if(sim.p===3)sim.ms+=t-sim.prev;sim.prev=t;
-  if(sim.mask&&t>=sim.end){sim.last=sim.mask;sim.mask=0;sim.n++;sim.at=sim.ms}
+  if(sim.mask&&t>=sim.end){sim.last=sim.mask;sim.mask=0;sim.n++;sim.at=sim.ms;flight={q:1,n:sim.n,at:sim.at,us:20000+4000*((sim.n-1)%4),err:4000}}
   showDiscs(15,sim.lastP,sim.hits,sim.hits,sim.peaks,sim.peaks.map((x,i)=>t<sim.until&&(sim.lastP&(1<<i))?x:0),15);
   render(sim.p,sim.mask,sim.last,sim.n,sim.ms,sim.at,8000,sim.hits,true,sim.hits?3.2:0);timer=setTimeout(tick,50)
  }tick()

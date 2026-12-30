@@ -10,6 +10,7 @@
 #include <esp_system.h>
 #include <esp32-hal-rmt.h>
 #include "Counter.h"
+#include "Transit.h"
 #include "Dashboard.h"
 
 constexpr int TX_PINS[]={32,33,25,26,27,14};
@@ -27,7 +28,7 @@ BLECharacteristic *statusChar=nullptr;
 volatile bool connected=false,advertiseAgain=false;
 bool bleMode=false;
 QueueHandle_t commands, snapshots;
-uint8_t packet[40]={2};
+uint8_t packet[60]={2};
 QueueHandle_t discs;
 rmt_data_t burst[16], strip[LED_COUNT*24];
 volatile uint32_t edges[6]={};
@@ -176,6 +177,7 @@ void discTask(void*) {
 }
 void scanTask(void*) {
   Counter state;
+  Transit transit;
   Impact imu,disc,combined;
   Piezo pz;
   uint32_t window=0;
@@ -188,7 +190,7 @@ void scanTask(void*) {
     while(xQueueReceive(commands,&cmd,0)==pdTRUE) {
       if(cmd==4 && state.phase!=Counter::Fault){
         bool enable=state.phase==Counter::Off;
-        state=Counter();imu=Impact();disc=Impact();combined=Impact();pz.reset();flashing=false;
+        state=Counter();transit=Transit();imu=Impact();disc=Impact();combined=Impact();pz.reset();flashing=false;
         if(enable){armed=millis();state.phase=Counter::Align;}
       }else {
         if(cmd==1 && !state.live()){
@@ -196,7 +198,7 @@ void scanTask(void*) {
           xQueueReset(samples);
         }
         state.command(cmd);
-        if(cmd==3){imu.stop();imu.hits=0;imu.peak=0;disc=Impact();combined=Impact();pz.reset();}
+        if(cmd==3){transit=Transit();imu.stop();imu.hits=0;imu.peak=0;disc=Impact();combined=Impact();pz.reset();}
       }
     }
     if(state.phase!=Counter::Off && state.phase!=Counter::Fault && millis()-armed>=ARM_MS){
@@ -206,17 +208,24 @@ void scanTask(void*) {
     uint32_t prior=state.count;
     uint16_t oldHits=combined.hits;
     if(state.phase!=Counter::Off && state.phase!=Counter::Fault){
+      if(state.phase!=Counter::Running)transit.clearEdges();
       for(int i=0;i<6;i++){
         // A static LOW, disconnected wire or missing falling edge is not a clear beam.
         bool idle=digitalRead(RX_PINS[i])==HIGH;
         uint32_t before=edges[i];
+        uint32_t probe=micros();
         if(!rmtWrite(TX_PINS[i],burst,16,15)){state.phase=Counter::Fault;break;}
         delayMicroseconds(145);
         if(!idle || before==edges[i])raw|=1u<<i;
+        transit.beam[i].sample(probe,(raw&(1u<<i))!=0);
         delayMicroseconds(510);
       }
 
       state.frame(millis(),raw);
+      if(state.count!=prior){
+        transit.finish(state.last);
+        transit.clearEdges();
+      }
     }
     const uint32_t now=millis();
     if(now-window>=400){
@@ -249,10 +258,11 @@ void scanTask(void*) {
       if(!pixels(color))state.phase=Counter::Fault;
       lit=color;
     }
-    uint8_t out[40];
+    uint8_t out[60];
     state.encode(out,raw,period>65535?65535:period,imu);
     out[18]=combined.hits;out[19]=combined.hits>>8;
     pz.encode(out+20,imu,disc);
+    transit.encode(out+40,state.count,state.lastAt);
     xQueueOverwrite(snapshots,out);
     vTaskDelay(state.phase==Counter::Off||state.phase==Counter::Fault?10:1);
   }
@@ -283,13 +293,14 @@ void loop(){
     if(duration>=2000){prefs.putBool("ble",!bleMode);prefs.end();delay(80);ESP.restart();}
     else if(duration>=45){uint8_t cmd=4;xQueueSend(commands,&cmd,0);}
   }
-  static bool diagnostics=false;
-  if(millis()-last>=(bleMode?50:100)){
-    last=millis();xQueuePeek(snapshots,packet,0);
+  static uint8_t part=0;
+  if(millis()-last>=(bleMode?34:100)){
+    last=millis();
+    if(!bleMode || part==0)xQueuePeek(snapshots,packet,0);
     if(bleMode){
       if(advertiseAgain){advertiseAgain=false;BLEDevice::startAdvertising();}
-      diagnostics=!diagnostics;
-      statusChar->setValue(packet+((diagnostics && packet[20]==0xc3)?20:0),20);
+      statusChar->setValue(packet+20*part,20);
+      part=packet[40]==0xd1?(part+1)%3:0;
       if(connected)statusChar->notify();
     }
   }

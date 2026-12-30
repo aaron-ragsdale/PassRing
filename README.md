@@ -6,6 +6,10 @@ PassRing is a modular basketball passing target. The Rev C controller connects s
 
 ![PassRing Rev C controller with piezos and transmitters on the left, receivers on the right and LED cables along the bottom](Board.png)
 
+## Ball speed
+
+Place the first three beams on the front face and the other three on the rear face. Enter **Beam spacing** in millimeters on the dashboard. Measure between the optical planes. The field starts blank and edits recalculate the last pass without reflashing. See [speed setup and timing limits](firmware/README.md#ball-speed) before fixing the spacers. This firmware update uses the existing Rev C PCB.
+
 ## Rim impacts
  
 Rev C is **138 × 100 mm**. The piezo section adds 38 mm on the left. The original sockets, IR channels, IMU, LEDs and four mounting holes keep their relative positions. Two new holes support the extension. Use the new DXF for the enclosure.
