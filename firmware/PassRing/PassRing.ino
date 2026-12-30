@@ -1,6 +1,8 @@
-// OpenSportSense PassRing Rev A. Classic ESP32-WROOM, Arduino-ESP32 3.3.5.
+// OpenSportSense PassRing Rev B. Classic ESP32-WROOM, Arduino-ESP32 3.3.5.
 #include <Arduino.h>
 #include <WiFi.h>
+#include <Wire.h>
+#include "Impact.h"
 #include <WebServer.h>
 #include <Preferences.h>
 #include <BLEDevice.h>
@@ -25,7 +27,7 @@ BLECharacteristic *statusChar=nullptr;
 volatile bool connected=false,advertiseAgain=false;
 bool bleMode=false;
 QueueHandle_t commands, snapshots;
-uint8_t packet[18]={1};
+uint8_t packet[20]={2};
 rmt_data_t burst[16], strip[LED_COUNT*24];
 volatile uint32_t edges[6]={};
 
@@ -113,8 +115,56 @@ bool initOutputs(){
   }
   return pixels(0);
 }
+// Dedicated sampler keeps I2C retries out of the IR scan loop.
+struct Sample {int16_t xyz[3]; uint32_t stamp; bool valid;};
+QueueHandle_t samples;
+uint8_t address=0x68;
+bool readRegs(uint8_t reg,uint8_t *data,uint8_t n){
+  Wire.beginTransmission(address);
+  Wire.write(reg);
+  if(Wire.endTransmission(false)!=0 || Wire.requestFrom(address,(size_t)n)!=n)return false;
+  for(int i=0;i<n;i++)data[i]=Wire.read();
+  return true;
+}
+bool writeReg(uint8_t reg,uint8_t value){
+  Wire.beginTransmission(address);Wire.write(reg);Wire.write(value);
+  return Wire.endTransmission()==0;
+}
+bool findIMU(){
+  for(address=0x68;address<=0x69;++address){
+    uint8_t id=0;
+    if(!readRegs(0x75,&id,1) || id!=0x68 || !writeReg(0x6b,0))continue;
+    delay(100);
+    // 94 Hz accelerometer bandwidth, +/-16 g, full internal rate.
+    if(writeReg(0x1a,2) && writeReg(0x19,0) && writeReg(0x1c,0x18)
+       && readRegs(0x1c,&id,1) && (id&0x18)==0x18)return true;
+  }
+  return false;
+}
+void imuTask(void*){
+  if(!Wire.begin(4,5,100000)){vTaskDelete(nullptr);return;}
+  Wire.setTimeOut(10);
+  for(;;){
+    if(findIMU()){
+      TickType_t tick=xTaskGetTickCount();
+      for(;;){
+        Sample s={};
+        uint8_t data[6];
+        s.valid=readRegs(0x3b,data,6);
+        s.stamp=millis();
+        if(s.valid)for(int i=0;i<3;i++)s.xyz[i]=(int16_t)((data[2*i]<<8)|data[2*i+1]);
+        xQueueSend(samples,&s,0);
+        if(!s.valid)break;
+        vTaskDelayUntil(&tick,pdMS_TO_TICKS(4));
+      }
+    }
+    delay(1500);
+  }
+}
 void scanTask(void*) {
   Counter state;
+  Impact imu;
+  uint32_t lastSample=0; bool red=false;
   if(!initOutputs())state.phase=Counter::Fault;
   uint32_t armed=0,previous=0,lit=0,flash=0;
   bool flashing=false;
@@ -123,14 +173,19 @@ void scanTask(void*) {
     while(xQueueReceive(commands,&cmd,0)==pdTRUE) {
       if(cmd==4 && state.phase!=Counter::Fault){
         bool enable=state.phase==Counter::Off;
-        state=Counter();flashing=false;
+        state=Counter();imu=Impact();flashing=false;
         if(enable){armed=millis();state.phase=Counter::Align;}
-      }else state.command(cmd);
+      }else {
+        state.command(cmd);
+        if(cmd==3){imu.stop();imu.hits=0;imu.peak=0;}
+      }
     }
     if(state.phase!=Counter::Off && state.phase!=Counter::Fault && millis()-armed>=ARM_MS){
       state.phase=Counter::Off;flashing=false;
     }
     uint32_t begin=micros(),period=begin-previous; previous=begin;
+    uint32_t prior=state.count;
+    uint16_t oldHits=imu.hits;
     if(state.phase!=Counter::Off && state.phase!=Counter::Fault){
       for(int i=0;i<6;i++){
         // A static LOW, disconnected wire or missing falling edge is not a clear beam.
@@ -141,18 +196,28 @@ void scanTask(void*) {
         if(!idle || before==edges[i])raw|=1u<<i;
         delayMicroseconds(510);
       }
-      uint32_t prior=state.count;
+
       state.frame(millis(),raw);
-      if(state.count!=prior){flash=millis();flashing=true;}
+    }
+    Sample s;
+    while(xQueueReceive(samples,&s,0)==pdTRUE){
+      lastSample=s.stamp;
+      if(s.valid)imu.sample(s.stamp,s.xyz,state.live());
+      else imu.lost();
+    }
+    if(millis()-lastSample>100)imu.lost();
+    imu.resolve(millis(),state.count!=prior,state.crossing,state.live());
+    if(state.count!=prior || imu.hits!=oldHits){
+      red=imu.hits!=oldHits;flash=millis();flashing=true;
     }
     if(millis()-flash>140 || !state.live())flashing=false;
-    uint32_t color=flashing?0x0c0002:0;
+    uint32_t color=flashing?(red?0x000c00:0x0c0002):0;
     if(lit!=color && state.phase!=Counter::Fault){
       if(!pixels(color))state.phase=Counter::Fault;
       lit=color;
     }
-    uint8_t out[18];
-    state.encode(out,raw,period>65535?65535:period);
+    uint8_t out[20];
+    state.encode(out,raw,period>65535?65535:period,imu);
     xQueueOverwrite(snapshots,out);
     vTaskDelay(state.phase==Counter::Off||state.phase==Counter::Fault?10:1);
   }
@@ -160,13 +225,15 @@ void scanTask(void*) {
 void setup(){
   Serial.begin(115200);pinMode(0,INPUT_PULLUP);
   commands=xQueueCreate(8,1);snapshots=xQueueCreate(1,sizeof packet);
-  if(!commands||!snapshots)abort();
+  samples=xQueueCreate(32,sizeof(Sample));
+  if(!commands||!snapshots||!samples)abort();
   prefs.begin("passring",false);
   bleMode=prefs.getBool("ble",false);
   char name[24];
   snprintf(name,sizeof name,"PassRing-%04X",(unsigned)(ESP.getEfuseMac()>>32)&65535);
   Serial.printf("%s / %s. Tap BOOT to arm or disarm. Hold 2s then release to switch mode.\n",name,bleMode?"BLE":"Wi-Fi");
   if(bleMode)startBluetooth(name);else startLocal(name);
+  if(xTaskCreatePinnedToCore(imuTask,"imu",4096,nullptr,3,nullptr,1)!=pdPASS)abort();
   if(xTaskCreatePinnedToCore(scanTask,"ring",6144,nullptr,2,nullptr,1)!=pdPASS)abort();
 }
 void loop(){

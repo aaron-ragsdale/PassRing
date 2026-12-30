@@ -1,0 +1,1 @@
+(fp_lib_table (version 7) (lib (name "Ring")(type "KiCad")(uri "${KIPRJMOD}/Ring.pretty")(options "")(descr "PassRing dual footprints")))

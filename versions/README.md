@@ -1,7 +1,5 @@
-# PassRing revision history
+# PassRing history
 
-Rev A is the first prototype and is current at the repository root. There are no superseded designs yet.
+The current design is Rev B at the repository root. J18 adds an external GY-521 harness. The outline, mounting holes, ESP32 sockets, IR and strip pins and top-side assembly placements are unchanged. Firmware v2 adds estimated rim misses. Use the B fabrication ZIP with B documents.
 
-Before starting Rev B, copy the complete Rev A hardware project into `versions/Rev-A/`. Include the KiCad sources, local footprint library and table, manufacturing ZIP, BOM, placement file, wiring and connector guides, drawings, render, reports and build notes. Preserve the relative paths so the archived project opens independently.
-
-For each subsequent revision, repeat this process with the outgoing version. Keep the latest design at the root, regenerate its exports, and update the main README and history with the changes and test results.
+[Rev A](Rev-A/) preserves the entire project before J18, including fabrication, assembly, dashboard, tests and firmware from 884a931. Copy the outgoing project into a new revision folder before replacing root files on future iterations. Keep previous archives as siblings.

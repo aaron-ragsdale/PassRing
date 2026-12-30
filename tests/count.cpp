@@ -17,9 +17,28 @@ int main(){
   assert(c.elapsed==elapsed&&c.phase==Counter::Paused);
   c.command(1);c.frame(2610,32);c.frame(2620,32);c.frame(2630,0);c.frame(2690,0);
   assert(c.count==2&&c.last==32);
-  uint8_t buf[18];c.encode(buf,0,7200);assert(buf[0]==1&&buf[4]==2&&buf[3]==32&&buf[16]==32&&buf[17]==28);
+  uint8_t buf[20];c.encode(buf,0,7200,Impact{});assert(buf[0]==2&&buf[4]==2&&buf[3]==32&&buf[16]==72&&buf[17]==0);
   c.command(3);assert(!c.count&&!c.live()&&!c.elapsed);
   c.frame(0xfffffc00,0);c.frame(0xffffffc0,0);c.command(1);
   c.frame(0xffffffd0,8);c.frame(0xffffffe0,8);c.frame(1,0);c.frame(60,0);
   assert(c.count==1&&c.elapsed==124);
+
+  Impact m;
+  int16_t rest[]={0,0,2048},hit[]={4096,0,2048};
+  m.sample(0,rest,false);
+  m.sample(20,hit,false);assert(!m.pending);
+  m.sample(100,hit,true);m.sample(220,hit,true);
+  m.resolve(349,false,false,true);assert(!m.hits);
+  m.resolve(350,false,false,true);assert(m.hits==1);
+  m.sample(370,hit,true);assert(!m.pending);
+  m.sample(900,hit,true);m.resolve(1160,false,true,true);
+  m.resolve(1200,true,false,true);assert(!m.pending&&m.hits==1);
+  m.sample(1300,hit,true);assert(!m.pending);
+  m.sample(1800,hit,true);assert(m.pending);m.lost();
+  m.resolve(2100,false,false,true);assert(!m.online&&m.hits==1);
+  m.sample(2300,rest,true);m.sample(2400,hit,true);
+  m.resolve(2410,false,false,false);assert(!m.pending);
+  m.sample(0xffffff90,hit,true);m.resolve(150,false,false,true);
+  assert(m.hits==2);c.encode(buf,3,8000,m);
+  assert(buf[2]==131&&buf[18]==2&&buf[19]==0&&buf[17]>15);
 }

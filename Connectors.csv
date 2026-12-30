@@ -1,6 +1,6 @@
 Ref,Function,Footprint,Pin 1 through last pin
 J1,ESP LEFT,PinSocket_1x15_P2.54mm_Vertical,NC | NC | NC | NC | NC | TX32 | TX33 | TX25 | TX26 | TX27 | TX14 | NC | LED13 | GND | V5
-J2,ESP RIGHT,PinSocket_1x15_P2.54mm_Vertical,RX23 | RX22 | NC | NC | RX21 | RX19 | RX18 | NC | RX17 | LED16 | NC | NC | NC | GND | V33
+J2,ESP RIGHT,PinSocket_1x15_P2.54mm_Vertical,RX23 | RX22 | NC | NC | RX21 | RX19 | RX18 | SCL5 | RX17 | LED16 | SDA4 | NC | NC | GND | V33
 J3,TX_TOP,JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical,AN1 | K1
 J4,TX_MID_V,JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical,AN2 | K2
 J5,TX_BOTTOM,JST_XH_B2B-XH-A_1x02_P2.50mm_Vertical,AN3 | K3
@@ -16,4 +16,5 @@ J14,RX_LEFT,JST_XH_B3B-XH-A_1x03_P2.50mm_Vertical,RX17 | GND | VS6
 J15,PIXEL_A,JST_VH_B3P-VH_1x03_P3.96mm_Vertical,V5 | DATA_A | GND
 J16,PIXEL_B,JST_VH_B3P-VH_1x03_P3.96mm_Vertical,V5 | DATA_B | GND
 J17,5V EXT FUSE,JST_VH_B2P-VH_1x02_P3.96mm_Vertical,V5 | GND
+J18,IMU GY-521,JST_XH_B4B-XH-A_1x04_P2.50mm_Vertical,V33 | GND | SCL5 | SDA4
 U1,AHCT125 socket,DIP-14_W7.62mm_Socket,GND | LED13 | BUF_A | V5 | GND | NC | GND | NC | GND | V5 | BUF_B | LED16 | GND | V5

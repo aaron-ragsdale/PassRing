@@ -1,16 +1,20 @@
 # OpenSportSense PassRing
 
-PassRing is a modular basketball passing target. The Rev A controller connects six infrared beams and two NeoPixel strips to a 30-pin ESP32-WROOM development board. Keyed cables let you take the ring apart for transport.
+PassRing is a modular basketball passing target. The Rev B controller connects six infrared beams, an external GY-521 IMU and two NeoPixel strips to a 30-pin ESP32-WROOM development board. Keyed cables let you take the ring apart for transport.
 
-**Rev A is the first bench prototype.** KiCad reports zero ERC and DRC violations and zero unconnected pads. Physical fit, optical performance and sustained LED current still need testing. Firmware and pass detection are pending hardware validation.
+**Rev B is a bench prototype.** KiCad reports zero ERC and DRC violations and zero unconnected pads. Physical fit, optical performance and sustained LED current still need testing. Firmware and pass detection are pending hardware validation.
 
-![PassRing Rev A controller with transmitters on the left, receivers on the right and LED cables along the bottom](Board.png)
+![PassRing Rev B controller with transmitters on the left, receivers on the right and LED cables along the bottom](Board.png)
+
+## Rim impacts
+
+Mount a GY-521 on a rigid part of the ring and plug it into J18. [Wiring and tuning](firmware/README.md#rim-impact-test) includes a Rev A retrofit. A valid beam crossing wins over a nearby impact. The display estimates frame-contact misses only. Complete airballs are undetectable and a bump can count as a miss.
 
 ## Run the ring
 
 [Open the dashboard](https://aaron-ragsdale.github.io/PassRing/) · [Firmware and setup](firmware/README.md) · [Arduino sketch](firmware/PassRing/PassRing.ino)
 
-Choose **Try demo** to simulate passes without hardware. The ESP32 hosts the same page over its own Wi-Fi network at http://192.168.4.1. For Bluetooth, open the HTTPS page in a Web Bluetooth browser and choose **Connect BLE**.
+Choose **Try demo** to simulate passes and rim hits without hardware. The ESP32 hosts the same page over its own Wi-Fi network at http://192.168.4.1. For Bluetooth, open the HTTPS page in a Web Bluetooth browser and choose **Connect BLE**.
 
 On a running board, hold BOOT for two seconds and release to switch modes and restart. Tap BOOT briefly to arm or disarm the six beams. Read the [bench procedure](firmware/README.md#first-passes) before powering the assembled ring.
 
@@ -24,8 +28,8 @@ Download or clone the repository and open [PassRing.kicad_pro](PassRing.kicad_pr
 | Review the design | [Schematic PDF](Schematic.pdf) · [Editable schematic](PassRing.kicad_sch) · [PCB layout](PassRing.kicad_pcb) |
 | Check fit and design the enclosure | [Print at actual size](Fit.pdf) · [Outline and mounting holes](Enclosure.dxf) |
 | Build and test | [Build notes](BUILD.md) · [Electrical checks](ERC.txt) · [Layout checks](DRC.txt) |
-| Quote bare boards | [JLCPCB Gerber and drill ZIP](PassRing-A-JLCPCB.zip) |
-| Quote optional top-side assembly | [BOM](PassRing-A-BOM.csv) · [Placement file](PassRing-A-CPL.csv) |
+| Quote bare boards | [JLCPCB Gerber and drill ZIP](PassRing-B-JLCPCB.zip) |
+| Quote optional top-side assembly | [BOM](PassRing-B-BOM.csv) · [Placement file](PassRing-B-CPL.csv) |
 
 ## Before powering the board
 

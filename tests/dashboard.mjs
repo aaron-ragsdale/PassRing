@@ -9,16 +9,16 @@ const ctx=vm.createContext({document:{getElementById:id=>ids[id],querySelectorAl
  location:{hostname:'localhost'},navigator:{},isSecureContext:true,confirm:()=>true,
  setTimeout,clearTimeout,setInterval:()=>{},Date,performance,AbortSignal});
 vm.runInContext(html.split('<script>')[1].split('</script>')[0],ctx);
-ids.demo.onclick();await ids.go.onclick();await wait(70);ids.try.onclick();await wait(340);
+ids.demo.onclick();await ids.go.onclick();await wait(70);ids.hit.onclick();await wait(70);assert.equal(ids.hits.textContent,1);ids.try.onclick();await wait(340);
 assert.equal(ids.score.textContent,1);await ids.go.onclick();await wait(70);assert.equal(ids.phase.textContent,'Paused');
-ids.clear.onclick();assert.equal(ids.score.textContent,0);
+ids.clear.onclick();assert.equal(ids.score.textContent,0);assert.equal(ids.hits.textContent,0);
 let sent;
 ctx.fetch=async (u,o)=>{
  if(u==='/control'){sent=o.body;return {ok:true}}
- return {ok:true,arrayBuffer:async()=>Uint8Array.of(1,3,1,9,7,0,0,0,96,234,0,0,0,0,0,0,0,32).buffer}
+ return {ok:true,arrayBuffer:async()=>Uint8Array.of(2,3,129,9,7,0,0,0,96,234,0,0,0,0,0,0,80,32,4,0).buffer}
 };
 ids.wifi.onclick();await wait(15);
-assert.equal(ids.score.textContent,7);assert.equal(ids.clock.textContent,'01:00');assert.equal(lines[0].class,'bad');
+assert.equal(ids.hits.textContent,4);assert.equal(ids.peak.textContent,'3.2 g');assert.equal(ids.score.textContent,7);assert.equal(ids.clock.textContent,'01:00');assert.equal(lines[0].class,'bad');
 await ids.go.onclick();assert.equal(sent,'2');
 const st=new EventTarget(),d=new EventTarget();
 st.startNotifications=async()=>{st.value=new DataView(Uint8Array.of(1,2,...Array(16).fill(0)).buffer);st.dispatchEvent(new Event('characteristicvaluechanged'))};

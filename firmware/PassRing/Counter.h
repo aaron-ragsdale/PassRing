@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include "Impact.h"
 
 // All timing is unsigned so short intervals survive millis() rollover.
 struct Counter {
@@ -51,11 +52,13 @@ struct Counter {
       ++count; last=candidate; lastAt=elapsed; crossing=false;
     }
   }
-  void encode(uint8_t *out,uint8_t raw,uint16_t scanUs) const {
-    out[0]=1;out[1]=phase;out[2]=raw;out[3]=last;
+  void encode(uint8_t *out,uint8_t raw,uint16_t scanUs,const Impact &imu) const {
+    out[0]=2;out[1]=phase;out[2]=raw|(imu.online?128:0);out[3]=last;
     for(int i=0;i<4;i++){
       out[4+i]=count>>(8*i);out[8+i]=elapsed>>(8*i);out[12+i]=lastAt>>(8*i);
     }
-    out[16]=scanUs;out[17]=scanUs>>8;
+    out[16]=scanUs>=25500?255:scanUs/100;
+    out[17]=imu.peak>=25.5f?255:uint8_t(imu.peak*10);
+    out[18]=imu.hits;out[19]=imu.hits>>8;
   }
 };
