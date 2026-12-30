@@ -1,8 +1,8 @@
-// OpenSportSense PassRing Rev B. Classic ESP32-WROOM, Arduino-ESP32 3.3.5.
+// OpenSportSense PassRing Rev C. Classic ESP32-WROOM, Arduino-ESP32 3.3.5.
 #include <Arduino.h>
 #include <WiFi.h>
 #include <Wire.h>
-#include "Impact.h"
+#include "Piezo.h"
 #include <WebServer.h>
 #include <Preferences.h>
 #include <BLEDevice.h>
@@ -27,7 +27,8 @@ BLECharacteristic *statusChar=nullptr;
 volatile bool connected=false,advertiseAgain=false;
 bool bleMode=false;
 QueueHandle_t commands, snapshots;
-uint8_t packet[20]={2};
+uint8_t packet[40]={2};
+QueueHandle_t discs;
 rmt_data_t burst[16], strip[LED_COUNT*24];
 volatile uint32_t edges[6]={};
 
@@ -54,7 +55,7 @@ void startBluetooth(const char *name) {
   auto service=server->createService(SERVICE);
   statusChar=service->createCharacteristic(STATUS_ID,BLECharacteristic::PROPERTY_READ|BLECharacteristic::PROPERTY_NOTIFY);
   statusChar->addDescriptor(new BLE2902());
-  statusChar->setValue(packet,sizeof packet);
+  statusChar->setValue(packet,20);
   auto ctrl=service->createCharacteristic(CONTROL_ID,BLECharacteristic::PROPERTY_WRITE);
   ctrl->setCallbacks(new Control());
   service->start();
@@ -76,6 +77,7 @@ void startLocal(const char *name) {
   http.on("/",HTTP_GET,[]{http.send_P(200,"text/html; charset=utf-8",DASHBOARD);});
   http.on("/state",HTTP_GET,[]{
     http.sendHeader("Cache-Control","no-store");
+    if(packet[20]!=0xc3){http.send(503,"text/plain","Starting");return;}
     http.setContentLength(sizeof packet);
     http.send(200,"application/octet-stream","");
     http.sendContent((const char*)packet,sizeof packet);
@@ -161,9 +163,22 @@ void imuTask(void*){
     delay(1500);
   }
 }
+void discTask(void*) {
+  const uint8_t pins[]={36,39,34,35};
+  analogReadResolution(12);
+  for(int i=0;i<4;i++)if(PIEZO_MASK&(1<<i))analogSetPinAttenuation(pins[i],ADC_11db);
+  for(;;){
+    DiscFrame frame={};
+    for(int i=0;i<4;i++)if(PIEZO_MASK&(1<<i))frame.value[i]=analogRead(pins[i]);
+    xQueueSend(discs,&frame,0);
+    vTaskDelay(1);
+  }
+}
 void scanTask(void*) {
   Counter state;
-  Impact imu;
+  Impact imu,disc,combined;
+  Piezo pz;
+  uint32_t window=0;
   uint32_t lastSample=0; bool red=false;
   if(!initOutputs())state.phase=Counter::Fault;
   uint32_t armed=0,previous=0,lit=0,flash=0;
@@ -173,11 +188,15 @@ void scanTask(void*) {
     while(xQueueReceive(commands,&cmd,0)==pdTRUE) {
       if(cmd==4 && state.phase!=Counter::Fault){
         bool enable=state.phase==Counter::Off;
-        state=Counter();imu=Impact();flashing=false;
+        state=Counter();imu=Impact();disc=Impact();combined=Impact();pz.reset();flashing=false;
         if(enable){armed=millis();state.phase=Counter::Align;}
       }else {
+        if(cmd==1 && !state.live()){
+          xQueueReset(discs);
+          xQueueReset(samples);
+        }
         state.command(cmd);
-        if(cmd==3){imu.stop();imu.hits=0;imu.peak=0;}
+        if(cmd==3){imu.stop();imu.hits=0;imu.peak=0;disc=Impact();combined=Impact();pz.reset();}
       }
     }
     if(state.phase!=Counter::Off && state.phase!=Counter::Fault && millis()-armed>=ARM_MS){
@@ -185,7 +204,7 @@ void scanTask(void*) {
     }
     uint32_t begin=micros(),period=begin-previous; previous=begin;
     uint32_t prior=state.count;
-    uint16_t oldHits=imu.hits;
+    uint16_t oldHits=combined.hits;
     if(state.phase!=Counter::Off && state.phase!=Counter::Fault){
       for(int i=0;i<6;i++){
         // A static LOW, disconnected wire or missing falling edge is not a clear beam.
@@ -199,16 +218,30 @@ void scanTask(void*) {
 
       state.frame(millis(),raw);
     }
+    const uint32_t now=millis();
+    if(now-window>=400){
+      window=now;
+      for(auto &level:pz.recent)level=0;
+    }
+    DiscFrame frame;
+    while(xQueueReceive(discs,&frame,0)==pdTRUE){
+      if(pz.sample(frame,state.live(),now)){
+        disc.trigger(now);
+        combined.trigger(now);
+      }
+    }
     Sample s;
     while(xQueueReceive(samples,&s,0)==pdTRUE){
       lastSample=s.stamp;
-      if(s.valid)imu.sample(s.stamp,s.xyz,state.live());
+      if(s.valid){
+        if(imu.sample(now,s.xyz,state.live()))combined.trigger(now);
+      }
       else imu.lost();
     }
     if(millis()-lastSample>100)imu.lost();
-    imu.resolve(millis(),state.count!=prior,state.crossing,state.live());
-    if(state.count!=prior || imu.hits!=oldHits){
-      red=imu.hits!=oldHits;flash=millis();flashing=true;
+    resolveImpacts(imu,disc,combined,now,state.count!=prior,state.crossing,state.live());
+    if(state.count!=prior || combined.hits!=oldHits){
+      red=combined.hits!=oldHits;flash=millis();flashing=true;
     }
     if(millis()-flash>140 || !state.live())flashing=false;
     uint32_t color=flashing?(red?0x000c00:0x0c0002):0;
@@ -216,8 +249,10 @@ void scanTask(void*) {
       if(!pixels(color))state.phase=Counter::Fault;
       lit=color;
     }
-    uint8_t out[20];
+    uint8_t out[40];
     state.encode(out,raw,period>65535?65535:period,imu);
+    out[18]=combined.hits;out[19]=combined.hits>>8;
+    pz.encode(out+20,imu,disc);
     xQueueOverwrite(snapshots,out);
     vTaskDelay(state.phase==Counter::Off||state.phase==Counter::Fault?10:1);
   }
@@ -226,13 +261,15 @@ void setup(){
   Serial.begin(115200);pinMode(0,INPUT_PULLUP);
   commands=xQueueCreate(8,1);snapshots=xQueueCreate(1,sizeof packet);
   samples=xQueueCreate(32,sizeof(Sample));
-  if(!commands||!snapshots||!samples)abort();
+  discs=xQueueCreate(64,sizeof(DiscFrame));
+  if(!commands||!snapshots||!samples||!discs)abort();
   prefs.begin("passring",false);
   bleMode=prefs.getBool("ble",false);
   char name[24];
   snprintf(name,sizeof name,"PassRing-%04X",(unsigned)(ESP.getEfuseMac()>>32)&65535);
   Serial.printf("%s / %s. Tap BOOT to arm or disarm. Hold 2s then release to switch mode.\n",name,bleMode?"BLE":"Wi-Fi");
   if(bleMode)startBluetooth(name);else startLocal(name);
+  if(PIEZO_MASK && xTaskCreatePinnedToCore(discTask,"discs",4096,nullptr,2,nullptr,0)!=pdPASS)abort();
   if(xTaskCreatePinnedToCore(imuTask,"imu",4096,nullptr,3,nullptr,1)!=pdPASS)abort();
   if(xTaskCreatePinnedToCore(scanTask,"ring",6144,nullptr,2,nullptr,1)!=pdPASS)abort();
 }
@@ -246,11 +283,13 @@ void loop(){
     if(duration>=2000){prefs.putBool("ble",!bleMode);prefs.end();delay(80);ESP.restart();}
     else if(duration>=45){uint8_t cmd=4;xQueueSend(commands,&cmd,0);}
   }
-  if(millis()-last>=100){
+  static bool diagnostics=false;
+  if(millis()-last>=(bleMode?50:100)){
     last=millis();xQueuePeek(snapshots,packet,0);
     if(bleMode){
       if(advertiseAgain){advertiseAgain=false;BLEDevice::startAdvertising();}
-      statusChar->setValue(packet,sizeof packet);
+      diagnostics=!diagnostics;
+      statusChar->setValue(packet+((diagnostics && packet[20]==0xc3)?20:0),20);
       if(connected)statusChar->notify();
     }
   }

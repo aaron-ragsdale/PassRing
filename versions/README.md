@@ -1,5 +1,8 @@
-# PassRing history
+# PassRing hardware history
 
-The current design is Rev B at the repository root. J18 adds an external GY-521 harness. The outline, mounting holes, ESP32 sockets, IR and strip pins and top-side assembly placements are unchanged. Firmware v2 adds estimated rim misses. Use the B fabrication ZIP with B documents.
+The root contains Rev C, with four additional piezo inputs and an expanded 138 × 100 mm outline. Keep its assembly and Gerber files together.
 
-[Rev A](Rev-A/) preserves the entire project before J18, including fabrication, assembly, dashboard, tests and firmware from 884a931. Copy the outgoing project into a new revision folder before replacing root files on future iterations. Keep previous archives as siblings.
+- [Rev B](Rev-B/) adds the GY-521 on J18. Complete project from commit 1532c86, with its own 100 × 100 mm fabrication files and firmware.
+- [Rev A](Rev-A/) contains the original six-beam and LED controller.
+
+Keep older revisions in sibling folders when publishing a new root design.

@@ -11,7 +11,7 @@ struct Impact {
   bool primed=false, pending=false, ringing=false, recentPass=false, online=false;
   void stop(){pending=ringing=recentPass=false;}
   void lost(){primed=online=pending=false;}
-  void sample(uint32_t now,const int16_t *xyz,bool live){
+  bool sample(uint32_t now,const int16_t *xyz,bool live){
     online=true;
     float energy=0;
     for(int i=0;i<3;i++){
@@ -22,10 +22,14 @@ struct Impact {
       base[i]+=0.02f*d;
     }
     primed=true;
-    if(!live)return;
+    if(!live)return false;
     float a=sqrtf(energy);
     if(a>peak)peak=a;
-    if(a<threshold)return;
+    if(a<threshold)return false;
+    trigger(now);
+    return true;
+  }
+  void trigger(uint32_t now){
     if(!pending && (!ringing || now-spike>=400) && (!recentPass || now-pass>=250)){
       pending=true;onset=now;
     }

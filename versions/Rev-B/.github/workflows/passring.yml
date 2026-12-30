@@ -1,0 +1,22 @@
+name: PassRing firmware
+on:
+  workflow_dispatch:
+  push:
+    paths: ['firmware/**','index.html','tests/**','tools/embed.py','.github/workflows/passring.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -Wall -Wextra tests/count.cpp -o /tmp/count && /tmp/count
+      - run: python3 tools/embed.py && git diff --exit-code firmware/PassRing/Dashboard.h
+      - run: node tests/dashboard.mjs
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Compile for ESP32-WROOM with 4 MB flash
+        run: |
+          url=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index --additional-urls "$url"
+          arduino-cli core install esp32:esp32@3.3.5 --additional-urls "$url"
+          arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app firmware/PassRing

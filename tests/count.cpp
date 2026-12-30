@@ -1,3 +1,4 @@
+#include "../firmware/PassRing/Piezo.h"
 #include <cassert>
 #include "../firmware/PassRing/Counter.h"
 int main(){
@@ -41,4 +42,24 @@ int main(){
   m.sample(0xffffff90,hit,true);m.resolve(150,false,false,true);
   assert(m.hits==2);c.encode(buf,3,8000,m);
   assert(buf[2]==131&&buf[18]==2&&buf[19]==0&&buf[17]>15);
+
+  Piezo p; Impact a,b,total;
+  DiscFrame baseline={{1900,1850,1920,0}};
+  for(int i=0;i<256;i++) assert(!p.sample(baseline,false,0));
+  assert(p.valid==7);
+  DiscFrame strike={{2250,1500,1950,4000}};
+  assert(p.sample(strike,true,500)==3);
+  assert(p.peak[0]==350&&p.peak[1]==350&&p.peak[3]==0);
+  a.online=true;a.trigger(500);total.trigger(500);b.trigger(512);total.trigger(512);
+  resolveImpacts(a,b,total,770,false,false,true);
+  assert(a.hits==1&&b.hits==1&&total.hits==1);
+  a.lost();b.trigger(1100);total.trigger(1100);
+  resolveImpacts(a,b,total,1360,false,true,true);
+  resolveImpacts(a,b,total,1400,true,false,true);
+  assert(total.hits==1&&b.hits==1);
+  b.trigger(2000);total.trigger(2000);
+  resolveImpacts(a,b,total,2250,false,false,true);
+  assert(total.hits==2&&b.hits==2);
+  p.encode(buf,a,b);assert(buf[0]==195&&buf[1]==7&&buf[2]==3&&buf[6]==2&&buf[9]==1);
+  p.reset();assert(!p.last&&!p.peak[0]&&p.valid==7);
 }
