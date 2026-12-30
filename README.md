@@ -2,9 +2,17 @@
 
 PassRing is a modular basketball passing target. The Rev A controller connects six infrared beams and two NeoPixel strips to a 30-pin ESP32-WROOM development board. Keyed cables let you take the ring apart for transport.
 
-**Rev A is the first bench prototype.** KiCad reports zero ERC and DRC violations and zero unconnected pads. Physical fit, optical performance and sustained LED current still need testing. This revision contains the hardware design only.
+**Rev A is the first bench prototype.** KiCad reports zero ERC and DRC violations and zero unconnected pads. Physical fit, optical performance and sustained LED current still need testing. Firmware and pass detection are pending hardware validation.
 
 ![PassRing Rev A controller with transmitters on the left, receivers on the right and LED cables along the bottom](Board.png)
+
+## Run the ring
+
+[Open the dashboard](https://aaron-ragsdale.github.io/PassRing/) · [Firmware and setup](firmware/README.md) · [Arduino sketch](firmware/PassRing/PassRing.ino)
+
+Choose **Try demo** to simulate passes without hardware. The ESP32 hosts the same page over its own Wi-Fi network at http://192.168.4.1. For Bluetooth, open the HTTPS page in a Web Bluetooth browser and choose **Connect BLE**.
+
+On a running board, hold BOOT for two seconds and release to switch modes and restart. Tap BOOT briefly to arm or disarm the six beams. Read the [bench procedure](firmware/README.md#first-passes) before powering the assembled ring.
 
 ## Start here
 
